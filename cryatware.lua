@@ -5,205 +5,143 @@ end
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local CollectionService = game:GetService("CollectionService")
-local CoreGui = game:GetService("CoreGui")
 
 local Player = Players.LocalPlayer
-while not Player do
-    task.wait()
-    Player = Players.LocalPlayer
-end
+local PlayerGui = Player:WaitForChild("PlayerGui")
 
-local function GetGuiParent()
-    if typeof(gethui) == "function" then
-        local success, result = pcall(gethui)
-        if success and result then
-            return result
-        end
-    end
+local BODY_NAMES = {
+    Head = true, UpperTorso = true, LowerTorso = true,
+    LeftUpperArm = true, LeftLowerArm = true, LeftHand = true,
+    RightUpperArm = true, RightLowerArm = true, RightHand = true,
+    LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true,
+    RightUpperLeg = true, RightLowerLeg = true, RightFoot = true,
+}
 
-    local success, result = pcall(function()
-        return CoreGui
-    end)
+local function bounds(dummy)
+    local anchor = dummy:FindFirstChild("HumanoidRootPart")
+    if not anchor or not anchor:IsA("BasePart") then return end
 
-    if success and result then
-        return result
-    end
+    local low = Vector3.new(math.huge, math.huge, math.huge)
+    local high = Vector3.new(-math.huge, -math.huge, -math.huge)
+    local count = 0
 
-    return Player:WaitForChild("PlayerGui")
-end
+    for _, part in ipairs(dummy:GetChildren()) do
+        if part:IsA("BasePart") and BODY_NAMES[part.Name] then
+            count += 1
+            local half = part.Size * 0.5
 
-local GuiParent = GetGuiParent()
+            for x = -1, 1, 2 do
+                for y = -1, 1, 2 do
+                    for z = -1, 1, 2 do
+                        local p = part.CFrame:PointToWorldSpace(
+                            Vector3.new(half.X*x, half.Y*y, half.Z*z)
+                        )
 
-pcall(function()
-    local old = GuiParent:FindFirstChild("CryatwareESP")
-    if old then
-        old:Destroy()
-    end
-end)
+                        low = Vector3.new(
+                            math.min(low.X,p.X),
+                            math.min(low.Y,p.Y),
+                            math.min(low.Z,p.Z)
+                        )
 
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "CryatwareESP"
-Gui.IgnoreGuiInset = true
-Gui.ResetOnSpawn = false
-Gui.DisplayOrder = 9999
-
-pcall(function()
-    if typeof(syn) == "table"
-        and typeof(syn.protect_gui) == "function" then
-        syn.protect_gui(Gui)
-    end
-end)
-
-Gui.Parent = GuiParent
-
-local Boxes = {}
-local Running = true
-
-local function IsNPC(Model)
-    if not Model:IsA("Model") then
-        return false
-    end
-
-    if Players:GetPlayerFromCharacter(Model) then
-        return false
-    end
-
-    local Camera = workspace.CurrentCamera
-    if Camera and Model:IsDescendantOf(Camera) then
-        return false
-    end
-
-    return CollectionService:HasTag(Model, "CombatNPC")
-        or Model:FindFirstChildOfClass("Humanoid") ~= nil
-        or Model:FindFirstChildOfClass("AnimationController") ~= nil
-end
-
-local function AddBox(Model)
-    if Boxes[Model] then return end
-
-    local Box = Instance.new("Frame")
-    Box.Name = "NPCBox"
-    Box.BackgroundTransparency = 1
-    Box.BorderSizePixel = 0
-    Box.Visible = false
-    Box.Parent = Gui
-
-    local Stroke = Instance.new("UIStroke")
-    Stroke.Color = Color3.fromRGB(255, 255, 255)
-    Stroke.Thickness = 1
-    Stroke.Transparency = 0
-    Stroke.Parent = Box
-
-    Boxes[Model] = Box
-end
-
-local function Scan()
-    for _, Object in ipairs(workspace:GetDescendants()) do
-        if IsNPC(Object) then
-            AddBox(Object)
-        end
-    end
-end
-
-local function RemoveBox(Model)
-    local Box = Boxes[Model]
-    if Box then
-        Box:Destroy()
-        Boxes[Model] = nil
-    end
-end
-
-print("[cryatware] ESP loaded")
-
-Scan()
-
-task.spawn(function()
-    while Running and Gui.Parent do
-        pcall(Scan)
-        task.wait(1)
-    end
-end)
-
-local Connection
-Connection = RunService.RenderStepped:Connect(function()
-    if not Running or not Gui.Parent then
-        Connection:Disconnect()
-        return
-    end
-
-    local Camera = workspace.CurrentCamera
-    if not Camera then return end
-
-    for Model, Box in pairs(Boxes) do
-        if not Model:IsDescendantOf(workspace) then
-            RemoveBox(Model)
-            continue
-        end
-
-        local Success, CF, Size = pcall(function()
-            return Model:GetBoundingBox()
-        end)
-
-        if not Success then
-            Box.Visible = false
-            continue
-        end
-
-        local MinX, MinY = math.huge, math.huge
-        local MaxX, MaxY = -math.huge, -math.huge
-        local Valid = true
-
-        for X = -1, 1, 2 do
-            for Y = -1, 1, 2 do
-                for Z = -1, 1, 2 do
-                    local Corner = CF:PointToWorldSpace(Vector3.new(
-                        Size.X * X / 2,
-                        Size.Y * Y / 2,
-                        Size.Z * Z / 2
-                    ))
-
-                    local Point = Camera:WorldToViewportPoint(Corner)
-
-                    if Point.Z <= 0 then
-                        Valid = false
-                    else
-                        MinX = math.min(MinX, Point.X)
-                        MinY = math.min(MinY, Point.Y)
-                        MaxX = math.max(MaxX, Point.X)
-                        MaxY = math.max(MaxY, Point.Y)
+                        high = Vector3.new(
+                            math.max(high.X,p.X),
+                            math.max(high.Y,p.Y),
+                            math.max(high.Z,p.Z)
+                        )
                     end
                 end
             end
         end
+    end
 
-        Box.Visible = Valid
-            and MaxX > 0
-            and MaxY > 0
-            and MinX < Camera.ViewportSize.X
-            and MinY < Camera.ViewportSize.Y
+    if count == 0 then return end
+    return anchor, (low+high)*0.5, high-low
+end
 
-        if Box.Visible then
-            Box.Position = UDim2.fromOffset(MinX, MinY)
-            Box.Size = UDim2.fromOffset(
-                MaxX - MinX,
-                MaxY - MinY
-            )
+local function createMarker(parent)
+    local gui = Instance.new("BillboardGui")
+    gui.Name = "CryatwareTestR15Box"
+    gui.AlwaysOnTop = true
+    gui.MaxDistance = 300
+    gui.ResetOnSpawn = false
+
+    local frame = Instance.new("Frame")
+    frame.AnchorPoint = Vector2.new(0.5,0.5)
+    frame.Position = UDim2.fromScale(0.5,0.5)
+    frame.Size = UDim2.fromScale(0.96,0.96)
+    frame.BackgroundTransparency = 1
+    frame.BorderSizePixel = 0
+    frame.Parent = gui
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.new(1,1,1)
+    stroke.Thickness = 2
+    stroke.LineJoinMode = Enum.LineJoinMode.Miter
+    stroke.Parent = frame
+
+    gui.Parent = parent
+    return gui
+end
+
+local markers = {}
+
+local old = PlayerGui:FindFirstChild("CryatwareTestR15Box")
+if old then old:Destroy() end
+
+local running = true
+
+local connection = RunService.Heartbeat:Connect(function()
+    if not running then return end
+
+    local folder = workspace:FindFirstChild("DebugDummies")
+    local active = {}
+
+    if folder and folder:IsA("Folder") then
+        for _, dummy in ipairs(folder:GetChildren()) do
+            if dummy:IsA("Model")
+                and dummy:GetAttribute("DebugDummy") == true
+                and not Players:GetPlayerFromCharacter(dummy) then
+
+                local anchor, center, size = bounds(dummy)
+
+                if anchor then
+                    active[dummy] = true
+
+                    local gui = markers[dummy]
+
+                    if not gui or gui.Parent ~= PlayerGui then
+                        if gui then gui:Destroy() end
+                        gui = createMarker(PlayerGui)
+                        markers[dummy] = gui
+                    end
+
+                    gui.Adornee = anchor
+                    gui.StudsOffsetWorldSpace = center - anchor.Position
+                    gui.Size = UDim2.fromScale(
+                        math.max(size.X, size.Z),
+                        size.Y
+                    )
+                end
+            end
+        end
+    end
+
+    for dummy, gui in pairs(markers) do
+        if not active[dummy] then
+            gui:Destroy()
+            markers[dummy] = nil
         end
     end
 end)
 
-_G.CryatwareESP_Stop = function()
-    Running = false
+-- Очистка при повторном запуске
+getgenv().CryatwareR15Stop = function()
+    running = false
+    connection:Disconnect()
 
-    if Connection then
-        Connection:Disconnect()
+    for _, gui in pairs(markers) do
+        gui:Destroy()
     end
 
-    for Model in pairs(Boxes) do
-        RemoveBox(Model)
-    end
-
-    Gui:Destroy()
-    print("[cryatware] ESP stopped")
+    table.clear(markers)
 end
