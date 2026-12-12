@@ -1,104 +1,50 @@
--- Install as a Script in ServerScriptService in your own test place.
--- Only explicitly placed test dummies in Workspace.DebugDummies are marked.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local DEVELOPER_USER_ID = 0 -- Set explicitly for group-owned places.
-if DEVELOPER_USER_ID == 0 and game.CreatorType == Enum.CreatorType.User then
-    DEVELOPER_USER_ID = game.CreatorId
-end
-if DEVELOPER_USER_ID <= 0 then
-    warn("[Debug R15] Set DEVELOPER_USER_ID")
-    return
-end
-if not RunService:IsStudio() and (game.PrivateServerId == "" or game.PrivateServerOwnerId ~= DEVELOPER_USER_ID) then
-    return
+
+local folder = Instance.new("Folder", game.CoreGui)
+folder.Name = "SimpleWH"
+
+local esp = {}
+
+local function add(model)
+    if esp[model] then return end
+
+    local h = Instance.new("Highlight")
+    h.FillTransparency = 1
+    h.OutlineColor = Color3.fromRGB(255,255,255)
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Adornee = model
+    h.Parent = folder
+
+    esp[model] = h
 end
 
-local BODY_NAMES = {
-    Head = true, UpperTorso = true, LowerTorso = true,
-    LeftUpperArm = true, LeftLowerArm = true, LeftHand = true,
-    RightUpperArm = true, RightLowerArm = true, RightHand = true,
-    LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true,
-    RightUpperLeg = true, RightLowerLeg = true, RightFoot = true,
-}
+local function remove(model)
+    if esp[model] then
+        esp[model]:Destroy()
+        esp[model] = nil
+    end
+end
 
-local function bounds(dummy)
-    local anchor = dummy:FindFirstChild("HumanoidRootPart")
-    if not anchor or not anchor:IsA("BasePart") then return end
-    local low = Vector3.new(math.huge, math.huge, math.huge)
-    local high = Vector3.new(-math.huge, -math.huge, -math.huge)
-    local count = 0
-    -- These are direct children of the developer's R15 test rig only.
-    for _, part in ipairs(dummy:GetChildren()) do
-        if part:IsA("BasePart") and BODY_NAMES[part.Name] then
-            count += 1
-            local half = part.Size * 0.5
-            for x = -1, 1, 2 do
-                for y = -1, 1, 2 do
-                    for z = -1, 1, 2 do
-                        local p = part.CFrame:PointToWorldSpace(Vector3.new(half.X*x, half.Y*y, half.Z*z))
-                        low = Vector3.new(math.min(low.X,p.X), math.min(low.Y,p.Y), math.min(low.Z,p.Z))
-                        high = Vector3.new(math.max(high.X,p.X), math.max(high.Y,p.Y), math.max(high.Z,p.Z))
-                    end
-                end
-            end
+local function update()
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid")
+        and obj ~= Players.LocalPlayer.Character then
+            add(obj)
         end
     end
-    if count == 0 then return end
-    return anchor, (low+high)*0.5, high-low
+
+    for model in pairs(esp) do
+        if not model.Parent then remove(model) end
+    end
 end
 
-local function createMarker(parent)
-    local gui = Instance.new("BillboardGui")
-    gui.Name = "CryatwareTestR15Box"
-    gui.AlwaysOnTop = true
-    gui.MaxDistance = 300
-    gui.ResetOnSpawn = false
-    local frame = Instance.new("Frame")
-    frame.AnchorPoint = Vector2.new(0.5,0.5)
-    frame.Position = UDim2.fromScale(0.5,0.5)
-    frame.Size = UDim2.fromScale(0.96,0.96)
-    frame.BackgroundTransparency = 1
-    frame.BorderSizePixel = 0
-    frame.Parent = gui
-    local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.new(1,1,1)
-    stroke.Thickness = 2
-    stroke.LineJoinMode = Enum.LineJoinMode.Miter
-    stroke.Parent = frame
-    gui.Parent = parent
-    return gui
-end
+update()
 
-local markers = {}
-while task.wait(0.1) do
-    local developer = Players:GetPlayerByUserId(DEVELOPER_USER_ID)
-    local playerGui = developer and developer:FindFirstChildOfClass("PlayerGui")
-    local folder = workspace:FindFirstChild("DebugDummies")
-    local active = {}
-    if playerGui and folder and folder:IsA("Folder") then
-        for _, dummy in ipairs(folder:GetChildren()) do
-            if dummy:IsA("Model") and dummy:GetAttribute("DebugDummy") == true and not Players:GetPlayerFromCharacter(dummy) then
-                local anchor, center, size = bounds(dummy)
-                if anchor then
-                    active[dummy] = true
-                    local gui = markers[dummy]
-                    if not gui or gui.Parent ~= playerGui then
-                        if gui then gui:Destroy() end
-                        gui = createMarker(playerGui)
-                        markers[dummy] = gui
-                    end
-                    gui.Adornee = anchor
-                    gui.StudsOffsetWorldSpace = center - anchor.Position
-                    gui.Size = UDim2.fromScale(math.max(size.X, size.Z), size.Y)
-                end
-            end
-        end
-    end
-    for dummy, gui in pairs(markers) do
-        if not active[dummy] then
-            gui:Destroy()
-            markers[dummy] = nil
-        end
-    end
+local connection = RunService.Heartbeat:Connect(update)
+
+getgenv().StopWH = function()
+    connection:Disconnect()
+    folder:Destroy()
+    table.clear(esp)
 end
