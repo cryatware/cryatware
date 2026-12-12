@@ -1,107 +1,107 @@
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local CollectionService = game:GetService("CollectionService")
-
-if not RunService:IsStudio() then return end
-
-local TAG = "CombatNPC"
-local Boxes = {}
-
-local Gui = Instance.new("ScreenGui")
-Gui.Name = "NPCBoxESP"
-Gui.IgnoreGuiInset = true
-Gui.ResetOnSpawn = false
-Gui.DisplayOrder = 999
-Gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-
-local function CreateBox()
-    local Box = Instance.new("Frame")
-    Box.BackgroundTransparency = 1
-    Box.BorderSizePixel = 0
-    Box.Visible = false
-    Box.Parent = Gui
-
-    local Stroke = Instance.new("UIStroke")
-    Stroke.Color = Color3.fromRGB(255, 255, 255)
-    Stroke.Thickness = 1
-    Stroke.Parent = Box
-
-    return Box
+    end
 end
 
-RunService.RenderStepped:Connect(function()
-    local Camera = workspace.CurrentCamera
-    if not Camera then return end
+local function GetScreenBounds(model, camera)
+    local cf, size = model:GetBoundingBox()
+    local minX, minY = math.huge, math.huge
+    local maxX, maxY = -math.huge, -math.huge
+    local anyInFront = false
 
-    for _, NPC in ipairs(CollectionService:GetTagged(TAG)) do
-        if not NPC:IsDescendantOf(workspace) then
-            continue
-        end
+    for x = -1, 1, 2 do
+        for y = -1, 1, 2 do
+            for z = -1, 1, 2 do
+                local corner = cf:PointToWorldSpace(Vector3.new(
+                    size.X * x / 2,
+                    size.Y * y / 2,
+                    size.Z * z / 2
+                ))
 
-        local CF, Size
+                local point, onScreen = camera:WorldToViewportPoint(corner)
 
-        if NPC:IsA("Model") then
-            CF, Size = NPC:GetBoundingBox()
-        elseif NPC:IsA("BasePart") then
-            CF, Size = NPC.CFrame, NPC.Size
-        else
-            continue
-        end
-
-        if not Boxes[NPC] then
-            Boxes[NPC] = CreateBox()
-        end
-
-        local Box = Boxes[NPC]
-        local MinX, MinY = math.huge, math.huge
-        local MaxX, MaxY = -math.huge, -math.huge
-        local Valid = true
-
-        for X = -1, 1, 2 do
-            for Y = -1, 1, 2 do
-                for Z = -1, 1, 2 do
-                    local Corner = CF:PointToWorldSpace(
-                        Vector3.new(
-                            Size.X * X / 2,
-                            Size.Y * Y / 2,
-                            Size.Z * Z / 2
-                        )
-                    )
-
-                    local P = Camera:WorldToViewportPoint(Corner)
-
-                    if P.Z <= 0 then
-                        Valid = false
-                    else
-                        MinX = math.min(MinX, P.X)
-                        MinY = math.min(MinY, P.Y)
-                        MaxX = math.max(MaxX, P.X)
-                        MaxY = math.max(MaxY, P.Y)
-                    end
+                if point.Z > 0 then
+                    anyInFront = true
+                    minX = math.min(minX, point.X)
+                    minY = math.min(minY, point.Y)
+                    maxX = math.max(maxX, point.X)
+                    maxY = math.max(maxY, point.Y)
                 end
             end
         end
+    end
 
-        Box.Visible = Valid
-            and MaxX > 0
-            and MaxY > 0
-            and MinX < Camera.ViewportSize.X
-            and MinY < Camera.ViewportSize.Y
+    if not anyInFront then
+        return nil
+    end
 
-        if Box.Visible then
-            Box.Position = UDim2.fromOffset(MinX, MinY)
-            Box.Size = UDim2.fromOffset(
-                MaxX - MinX,
-                MaxY - MinY
-            )
+    return minX, minY, maxX, maxY
+end
+
+local function UpdateNPC(model, camera)
+    if not model:IsDescendantOf(workspace) or not IsNPC(model) then
+        RemoveBox(model)
+        return
+    end
+
+    local box = Boxes[model]
+    if not box then
+        box = CreateBox()
+        Boxes[model] = box
+    end
+
+    local ok, minX, minY, maxX, maxY = pcall(GetScreenBounds, model, camera)
+    if not ok or not minX then
+        box.Visible = false
+        return
+    end
+
+    box.Visible = maxX > 0
+        and maxY > 0
+        and minX < camera.ViewportSize.X
+        and minY < camera.ViewportSize.Y
+
+    if box.Visible then
+        box.Position = UDim2.fromOffset(minX, minY)
+        box.Size = UDim2.fromOffset(
+            math.max(1, maxX - minX),
+            math.max(1, maxY - minY)
+        )
+    end
+end
+
+RunService.RenderStepped:Connect(function(dt)
+    elapsed = elapsed + dt
+    if elapsed < UPDATE_INTERVAL then
+        return
+    end
+    elapsed = 0
+
+    local camera = workspace.CurrentCamera
+    if not camera then
+        return
+    end
+
+    local seen = {}
+
+    for _, instance in ipairs(workspace:GetDescendants()) do
+        if instance:IsA("Model") and IsNPC(instance) then
+            seen[instance] = true
+            UpdateNPC(instance, camera)
         end
     end
 
-    for NPC, Box in pairs(Boxes) do
-        if not NPC:IsDescendantOf(workspace)
-            or not CollectionService:HasTag(NPC, TAG) then
-            Box:Destroy()
-            Boxes[NPC] = nil
+    for model in pairs(Boxes) do
+        if not seen[model] then
+            RemoveBox(model)
         end
     end
 end)
+
+-- Clean up if the script is stopped by the executor.
+_G.NPCBoxESP_Stop = function()
+    for model in pairs(Boxes) do
+        RemoveBox(model)
+    end
+    if Gui then
+        Gui:Destroy()
+    end
+end
